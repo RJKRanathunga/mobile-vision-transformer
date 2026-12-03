@@ -251,6 +251,27 @@ def main():
             subprocess.run(['ffmpeg','-y','-loglevel','error','-i',str(video_path),'-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',str(browser)],check=True)
         (out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
         print(json.dumps(summary,indent=2)); print(f'Outputs: {out.resolve()}')
+        if args.display and not stopped and count > 0:
+            print(
+                "Tracking completed. Press Q or Esc to close.",
+                flush=True
+            )
+
+            try:
+                while True:
+                    key = cv2.waitKey(50) & 0xff
+
+                    if key in (ord('q'), ord('Q'), 27):
+                        break
+
+                    if cv2.getWindowProperty(
+                        'MVT Tripwire',
+                        cv2.WND_PROP_VISIBLE
+                    ) < 1:
+                        break
+
+            except cv2.error:
+                pass
     finally:
         if writer is not None:
             writer.release()

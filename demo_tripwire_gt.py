@@ -131,7 +131,7 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     # Add a HUD above the original image rather than obscuring the target.
     ow = max(480, w+w%2)
-    hud = 100
+    hud = 150
     oh = h+hud+h%2
     video_path = out/'MVT_GT_comparison.mp4'
     writer = cv2.VideoWriter(str(video_path),cv2.VideoWriter_fourcc(*'mp4v'),args.fps,(ow,oh))
@@ -198,11 +198,53 @@ def main():
             m = f'{mean:.3f}' if mean is not None else 'N/A'
             put(f'IoU: {s} | Running AO (excl. init): {m}',58)
             if args.no_tripwire:
-                put('First-frame GT initialization only',81)
+                put('First-frame GT initialization only', 81)
+
             else:
-                put(f'Crossings  GT: {len(gt_wire.events)}  |  MVT: {len(pred_wire.events)}',78)
-                alert = ('MVT ALERT' if n<=alert_until else 'MVT monitoring') + (' | GT crossing' if n<=gt_alert_until else '')
-                put(alert,95,WIRE_COLOR if n<=alert_until else (235,235,235))
+                put(
+                    f'Crossings GT: {len(gt_wire.events)} '
+                    f'| MVT: {len(pred_wire.events)}',
+                    78
+                )
+
+                gt_frames = ', '.join(
+                    str(event.frame_number)
+                    for event in gt_wire.events
+                ) or 'None'
+
+                pred_frames = ', '.join(
+                    str(event.frame_number)
+                    for event in pred_wire.events
+                ) or 'None'
+
+                put(
+                    f'GT crossing frames: {gt_frames}',
+                    98,
+                    GT_COLOR
+                )
+
+                put(
+                    f'MVT crossing frames: {pred_frames}',
+                    118,
+                    PRED_COLOR
+                )
+
+                alert = (
+                    'MVT ALERT'
+                    if n <= alert_until
+                    else 'MVT monitoring'
+                ) + (
+                    ' | GT crossing'
+                    if n <= gt_alert_until
+                    else ''
+                )
+
+                put(
+                    alert,
+                    138,
+                    WIRE_COLOR if n <= alert_until
+                    else (235, 235, 235)
+                )
             writer.write(canvas)
             predictions.append(pred)
             rows.append({'frame_number':n,'time_seconds':(n-1)/args.fps,'iou':score,'running_ao':mean,'gt_valid':int(valid(ref)), 'pred_valid':int(valid(pred)), 'gt_crossings':len(gt_wire.events) if not args.no_tripwire else None,'pred_crossings':len(pred_wire.events) if not args.no_tripwire else None})
@@ -214,7 +256,7 @@ def main():
                 print(f'Processed {n}/{len(frames)} frames | AO: {m}',flush=True)
     finally:
         writer.release()
-        if args.display:
+        if args.display and (stopped or len(rows) != len(frames)):
             cv2.destroyAllWindows()
     with (out/'frame_metrics.csv').open('w',newline='',encoding='utf-8') as f:
         log=csv.DictWriter(f,fieldnames=list(rows[0]))
@@ -229,8 +271,33 @@ def main():
             (out/name).unlink(missing_ok=True)
     summary = dict(sequence=args.sequence.name,weights=str(args.weights),device=str(device),frames=len(rows),total_frames=len(frames),stopped_by_user=stopped,scored_frames=len(scores),average_overlap=float(np.mean(scores)) if scores else None,tracker_fps=(len(rows)-1)/inference_seconds if inference_seconds>0 else None,playback_fps=args.fps,tripwire_enabled=not args.no_tripwire,margin_pixels=args.margin,line_normalized=args.line,predicted_crossings=len(pred_wire.events) if not args.no_tripwire else None,groundtruth_crossings=len(gt_wire.events) if not args.no_tripwire else None,absence_labels_used=absent_path.is_file())
     (out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
-    print(json.dumps(summary,indent=2))
+    print(json.dumps(summary, indent=2))
     print(f'Video saved: {video_path.resolve()}')
+
+    if args.display and not stopped and len(rows) == len(frames):
+        print(
+            "Tracking completed. Press Q or Esc to close.",
+            flush=True
+        )
+
+        try:
+            while True:
+                key = cv2.waitKey(50) & 0xff
+
+                if key in (ord('q'), ord('Q'), 27):
+                    break
+
+                if cv2.getWindowProperty(
+                        'MVT vs Ground Truth',
+                        cv2.WND_PROP_VISIBLE
+                ) < 1:
+                    break
+
+        except cv2.error:
+            pass
+
+        finally:
+            cv2.destroyAllWindows()
 
 
 if __name__ == '__main__':
